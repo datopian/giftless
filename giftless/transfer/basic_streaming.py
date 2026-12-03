@@ -13,6 +13,7 @@ import marshmallow
 from flask import Flask, Response, current_app, request, url_for
 from flask_classful import route
 from webargs.flaskparser import parser
+from werkzeug.wsgi import wrap_file
 
 from giftless.auth.identity import Permission
 from giftless.exc import InvalidPayload, NotFound
@@ -126,6 +127,13 @@ class ObjectsView(BaseView):
             file = self.storage.get(path, oid)
             mime_type = self.storage.get_mime_type(path, oid)
             headers["Content-Type"] = mime_type
+            headers["Content-Length"] = str(self.storage.get_size(path, oid))
+            if hasattr(file, "read"):
+                # Iterating a file-like object yields one chunk per line,
+                # which for binary data means a tiny write every ~256 bytes.
+                # The server's file wrapper reads in blocks or, e.g. with
+                # uWSGI, sends the file with sendfile().
+                file = wrap_file(request.environ, cast(BinaryIO, file))
             return Response(
                 file, direct_passthrough=True, status=200, headers=headers
             )
